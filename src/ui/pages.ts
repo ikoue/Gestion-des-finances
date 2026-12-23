@@ -1,13 +1,17 @@
 import type { SemaineDTO, FicheMensuelleDTO, SuggestionDTO, RappelEcheanceDTO, BilanDettesDTO, BilanObjectifsDTO, FluxTresorerieDTO } from '../application/dto/modelesLecture'
 import type { TensionTresorerieDTO } from '../application/services/serviceDettes'
 import type { RestePrecedentDTO } from '../application/services/serviceRestePrecedent'
+import type { PropositionSoldeDepart } from '../application/services/serviceSoldeDepart'
 import type { DepenseImprevue, Entree, EpargneFixe, SortieFixe } from '../domaine/finances/mouvements'
-import { TYPES_ENTREE, libelleEntreeAffiche, montantHabituelSortie } from '../domaine/finances/mouvements'
+import { TYPES_ENTREE, libelleDepenseAffiche, libelleEntreeAffiche, montantHabituelSortie } from '../domaine/finances/mouvements'
 import { jourEcheanceValide, messageRappelSortie, type EcheanceSortieFixe } from '../domaine/finances/echeanceSortie'
 import { prochainesPaiesDirectes, type PaiePrevue, type RythmePaie } from '../domaine/finances/rythmePaie'
 import { echeanceDettePourMois, estDetteFinancement, frequencePaiementDette, premiereEcheanceDette, type Dette, type ProchainPaiementDette, type Remboursement } from '../domaine/dettes/dette'
 import { libelleDateCourte, type PrelevementMensuel } from '../domaine/dettes/prelevement'
 import type { ObjectifAnnuel, TypeObjectif } from '../domaine/objectifs/suggestion'
+import type { ComparaisonMois, ObjectifMensuel } from '../domaine/objectifs/objectifMensuel'
+import { TYPES_OBJECTIF_MENSUEL, nomAfficheObjectifMensuel, typeLieObjectif } from '../domaine/objectifs/objectifMensuel'
+import type { SuiviObjectifMensuel } from '../application/services/serviceObjectifsMensuels'
 import { NOMS_EPARGNE, typeObjectif } from '../domaine/objectifs/suggestion'
 import { etablirEvolutionDette, type EvolutionDette } from '../domaine/objectifs/evolutionDette'
 import { JOURS, TYPES_CRENEAU } from '../domaine/temps/creneauHoraire'
@@ -27,7 +31,7 @@ export type Ecran = 'accueil' | 'temps' | 'fiche' | 'objectifs' | 'dettes' | 'bi
 export type FormulaireFiche = 'entree' | 'sortie' | 'imprevu' | 'epargne'
 
 export interface Edition {
-  domaine: 'creneau' | 'entree' | 'sortie' | 'imprevu' | 'epargne' | 'objectif' | 'dette'
+  domaine: 'creneau' | 'entree' | 'sortie' | 'imprevu' | 'epargne' | 'objectif' | 'objectif-mensuel' | 'dette'
   id: string
 }
 
@@ -41,12 +45,13 @@ export interface EtatInterface {
   mois: string
   semaine: string
   aujourdhui: string
-  message: { ton: 'erreur' | 'info'; texte: string } | null
+  message: { ton: 'erreur' | 'info'; texte: string; annulation?: boolean } | null
   edition: Edition | null
   formulaireFiche: FormulaireFiche | null
   confirmationSortie: string | null
   confirmationPaie: { rythmeId: string; datePrevue: string } | null
   formulaireObjectif: boolean
+  formulaireObjectifMensuel: boolean
   confirmationVersement: { id: string; montantCentimes: number } | null
   formulaireDette: boolean
   confirmationPaiementDette: { id: string; mois: string; periode: string } | null
@@ -77,6 +82,15 @@ const CHAPEAUX: Record<Exclude<Ecran, 'accueil'>, string> = {
 function renduChapeau(ecran: Ecran): string {
   if (ecran === 'accueil') return ''
   return `<header class="chapeau"><h1>${CHAPEAUX[ecran]}</h1></header>`
+}
+
+function renduMessage(message: EtatInterface['message']): string {
+  if (!message) return ''
+  const role = message.ton === 'erreur' ? 'alert' : 'status'
+  if (message.annulation) {
+    return `<p class="banniere ${message.ton} banniere-annulation" role="${role}"><span>${echapper(message.texte)}</span><button type="button" data-action="annuler-suppression">Annuler</button></p>`
+  }
+  return `<p class="banniere ${message.ton}" role="${role}">${echapper(message.texte)}</p>`
 }
 
 const ECRANS_FINANCES: Array<[Ecran, string]> = [
@@ -120,7 +134,7 @@ export function renduCoquille(etat: EtatInterface, corps: string, synthese = '')
     ${renduChapeau(etat.ecran)}
     ${finances ? `<nav class="onglets" aria-label="Finances">${ECRANS_FINANCES.map(([ecran, libelle]) => `<button type="button" data-action="naviguer" data-ecran="${ecran}" ${etat.ecran === ecran ? 'aria-current="page"' : ''}>${libelle}</button>`).join('')}</nav>` : ''}
     ${synthese}
-    ${etat.message ? `<p class="banniere ${etat.message.ton}" role="${etat.message.ton === 'erreur' ? 'alert' : 'status'}">${echapper(etat.message.texte)}</p>` : ''}
+    ${renduMessage(etat.message)}
     <main class="${etat.ecran === 'fiche' ? 'avec-ajout' : ''}">${corps}</main>`
 }
 
@@ -181,9 +195,9 @@ export function renduSynthese(
         <span>Enregistrées ce mois</span>
       </article>
       <article class="${sortiesDepassent ? 'negatif' : ''}">
-        <p>Sorties fixes & imprévues</p>
+        <p>Sorties fixes & dépenses courantes</p>
         <strong id="synthese-sorties">${echapper(formaterEuros(sortiesReelles))}</strong>
-        <span>Fixes et dépenses imprévues</span>
+        <span>Fixes et dépenses courantes</span>
       </article>
       <article>
         <p>Crédits / dettes</p>
@@ -266,6 +280,9 @@ export function renduFiche(
   prochainsPaiements: readonly ProchainPaiementDette[],
   messagesConfirmationVisibles = true,
   confirmationsPayeesVisibles = true,
+  comparaison: ComparaisonMois | null = null,
+  objectifsMensuels: readonly ObjectifMensuel[] = [],
+  soldeDepart: PropositionSoldeDepart | null = null,
 ): string {
   const entree = entrees.find((ligne) => etat.edition?.domaine === 'entree' && etat.edition.id === ligne.id)
   const sortie = sorties.find((ligne) => etat.edition?.domaine === 'sortie' && etat.edition.id === ligne.id)
@@ -285,6 +302,7 @@ export function renduFiche(
   const prochainesPaies = prochainesPaiesDirectes(paiesPrevues)
   const paiesEnRetard = prochainesPaies.filter((ligne) => ligne.statut === 'En retard' || ligne.statut === 'Aujourd\'hui')
   return `
+    ${soldeDepart ? carteSoldeDepart(soldeDepart) : ''}
     ${restePrecedent ? carteRestePrecedent(restePrecedent) : ''}
     ${aReprendre.length > 0 ? carteReconduction(aReprendre, moisPrecedent, etat.mois) : ''}
     ${messagesConfirmationVisibles && nonConfirmeesPrecedent.length > 0 ? `<p class="alerte message-confirmation">En ${echapper(moisPrecedent)}, ces sorties fixes n'ont pas été confirmées : ${nonConfirmeesPrecedent.map((sortie) => echapper(sortie.libelle)).join(', ')}.</p>` : ''}
@@ -323,7 +341,8 @@ export function renduFiche(
         ? `<p id="tension-fiche" class="alerte">Tes remboursements minimums (${echapper(formaterEuros(tension.totalRemboursementsMensuels))}) dépassent ce qu'il te reste (${echapper(formaterEuros(tension.resteDisponible))}).</p>`
         : ''}
     </section>
-    ${renduFormulaireFiche(etat, fiche, entree, sortie, imprevu, epargne, formulaire)}
+    ${renduFormulaireFiche(etat, fiche, entree, sortie, imprevu, epargne, formulaire, objectifsMensuels)}
+    ${comparaison ? renduComparaisonMois(comparaison) : ''}
     <section class="carte">
       <h2>Prochaines paies</h2>
       ${renduPaiesPrevues(etat, rythmesPaie, prochainesPaies)}
@@ -340,7 +359,7 @@ export function renduFiche(
         <button type="submit">Reconduire</button>
       </form>
       ${categories.length === 0
-        ? videGuide('Aucune sortie enregistrée pour ce mois. Ajoute une sortie fixe ou une dépense imprévue.', 'form-sortie', 'Ajouter une sortie fixe')
+        ? videGuide('Aucune sortie enregistrée pour ce mois. Ajoute une sortie fixe ou une dépense courante.', 'form-sortie', 'Ajouter une sortie fixe')
         : `<ul class="categories">
             ${categories.map((ligne) => {
               const progression = progressionPrevue(ligne.reelCentimes, ligne.prevuCentimes)
@@ -357,7 +376,7 @@ export function renduFiche(
     </section>
     <section class="carte">
       <h2>Transactions</h2>
-      ${listeTransactions(entrees, sorties, imprevus, epargnes)}
+      ${listeTransactions(entrees, sorties, imprevus, epargnes, objectifsMensuels)}
     </section>
     <section class="carte">
       <h2>Remboursements de dettes</h2>
@@ -367,7 +386,7 @@ export function renduFiche(
     <div class="ajout-rapide" role="group" aria-label="Ajouter">
       <button type="button" data-action="ouvrir-formulaire" data-formulaire="entree">Entrée</button>
       <button type="button" data-action="ouvrir-formulaire" data-formulaire="sortie">Sortie fixe</button>
-      <button type="button" data-action="ouvrir-formulaire" data-formulaire="imprevu">Imprévu</button>
+      <button type="button" data-action="ouvrir-formulaire" data-formulaire="imprevu">Dépense</button>
       <button type="button" data-action="ouvrir-formulaire" data-formulaire="epargne">Épargne</button>
     </div>`
 }
@@ -380,6 +399,7 @@ function renduFormulaireFiche(
   imprevu: DepenseImprevue | undefined,
   epargne: EpargneFixe | undefined,
   formulaire: FormulaireFiche | null,
+  objectifsMensuels: readonly ObjectifMensuel[] = [],
 ): string {
   if (!formulaire) return ''
   const categorieSortie = sortie?.categorie ?? ''
@@ -440,16 +460,20 @@ function renduFormulaireFiche(
   if (formulaire === 'imprevu') {
     return `
     <section class="carte" id="form-imprevu">
-      <h2>${imprevu ? 'Modifier l\'imprévu' : 'Ajouter un imprévu'}</h2>
+      <h2>${imprevu ? 'Modifier la dépense courante' : 'Ajouter une dépense courante'}</h2>
       <form data-action="sauver-imprevu" class="grille" id="formulaire-actif">
         <input type="hidden" name="id" value="${echapper(imprevu?.id ?? '')}">
         ${champ('Date', 'date', 'date', imprevu?.date ?? dateParDefaut(etat), true)}
-        ${champ('Libellé', 'libelle', 'text', imprevu?.libelle ?? '', true)}
-        ${champ('Montant ($)', 'montant', 'text', imprevu ? centimesVersSaisie(imprevu.montantCentimes) : '', true, 'inputmode="decimal"')}
-        <label>Catégorie
-          ${selectCategorieImprevu(imprevu?.categorie ?? '')}
+        <label>Libellé
+          <input name="libelle" type="text" value="${echapper(imprevu?.libelle ?? '')}">
+          <span class="aide">Facultatif. Sans libellé, le type de dépense s'affiche.</span>
         </label>
-        <button type="submit">${imprevu ? 'Enregistrer l\'imprévu' : 'Ajouter l\'imprévu'}</button>
+        ${champ('Montant ($)', 'montant', 'text', imprevu ? centimesVersSaisie(imprevu.montantCentimes) : '', true, 'inputmode="decimal"')}
+        <label>Type de dépense
+          ${selectCategorieImprevu(imprevu?.categorie ?? '')}
+          <span class="aide">${echapper(aideTypeDepense(imprevu?.categorie ?? '', objectifsMensuels))}</span>
+        </label>
+        <button type="submit">${imprevu ? 'Enregistrer la dépense' : 'Ajouter la dépense'}</button>
         <button type="button" class="discret" data-action="fermer-formulaire">Fermer</button>
       </form>
     </section>`
@@ -478,9 +502,12 @@ export function renduObjectifs(
   suggestions: readonly SuggestionDTO[],
   dettes: readonly Dette[],
   remboursements: readonly Remboursement[],
+  objectifsMensuels: readonly SuiviObjectifMensuel[] = [],
 ): string {
   const enCours = objectifs.find((objectif) => etat.edition?.domaine === 'objectif' && etat.edition.id === objectif.id)
+  const enCoursMensuel = objectifsMensuels.find((objectif) => etat.edition?.domaine === 'objectif-mensuel' && etat.edition.id === objectif.id)
   const formulaireOuvert = etat.formulaireObjectif || Boolean(enCours)
+  const formulaireMensuelOuvert = etat.formulaireObjectifMensuel || Boolean(enCoursMensuel)
   const suggestionsObjectifs = suggestions.filter((suggestion) => suggestion.code === 'RETARD_RYTHME_EPARGNE')
   const dettesEnRetard = objectifs.flatMap((objectif) => {
     if (typeObjectif(objectif) !== 'Dette' || !objectif.detteId) return []
@@ -523,7 +550,16 @@ export function renduObjectifs(
           <button type="button" data-action="naviguer" data-ecran="dettes">Ouvrir les dettes</button>
         </li>`).join('')}</ul>
     </section>`}
-    ${formulaireOuvert ? formulaireObjectif(etat, enCours, dettes) : ''}`
+    ${formulaireOuvert ? formulaireObjectif(etat, enCours, dettes) : ''}
+    <section class="carte">
+      <h2>Objectifs liés aux dépenses</h2>
+      <p class="note">Un budget fixe un plafond. Un montant fixe une somme à atteindre, comme un envoi à la famille. Chaque objectif est lié à un type de dépense, et tu choisis la durée : un mois, deux mois, trois mois, ou plus.</p>
+      ${objectifsMensuels.length === 0
+        ? `<div class="vide-guide"><p>Aucun objectif lié aux dépenses pour le moment. Un budget d'épicerie, ou un montant à envoyer à la famille.</p><button type="button" data-action="ouvrir-objectif-mensuel">Nouvel objectif lié</button></div>`
+        : `<ul class="liste objectifs">${objectifsMensuels.map((objectif) => carteObjectifMensuel(objectif)).join('')}</ul>
+           <button type="button" data-action="ouvrir-objectif-mensuel">Nouvel objectif lié</button>`}
+    </section>
+    ${formulaireMensuelOuvert ? formulaireObjectifMensuel(etat, enCoursMensuel) : ''}`
 }
 
 function carteObjectif(
@@ -641,6 +677,96 @@ function formulaireObjectif(etat: EtatInterface, enCours: ObjectifAnnuel | undef
           <button type="button" class="discret" data-action="fermer-objectif">Fermer</button>
         </div>
       </form>
+    </section>`
+}
+
+function carteObjectifMensuel(objectif: SuiviObjectifMensuel): string {
+  const depassement = objectif.type === 'Budget' && objectif.reelCentimes > objectif.montantCentimes
+  const depenses = objectif.depensesLiees ?? []
+  const duree = objectif.dureeMois ?? 1
+  const periode = objectif.periode
+  const libellePeriode = periode
+    ? (periode.debut === periode.fin ? libelleMoisLong(periode.debut) : `${libelleMoisLong(periode.debut)} – ${libelleMoisLong(periode.fin)}`)
+    : ''
+  return `<li>
+    <div>
+      <strong>${echapper(nomAfficheObjectifMensuel(objectif))}</strong> · ${echapper(objectif.type)}
+      <br><span class="meta">Lié aux dépenses ${echapper(objectif.suivi)} · ${duree === 1 ? 'Chaque mois' : `Sur ${duree} mois`}${libellePeriode ? ` · ${echapper(libellePeriode)}` : ''}</span>
+      <br>${echapper(formaterEuros(objectif.reelCentimes))} / ${echapper(formaterEuros(objectif.montantCentimes))}
+      <br><span class="meta">${echapper(objectif.message)}</span>
+      ${jauge(objectif.montantCentimes <= 0 ? 0 : Math.min(100, (objectif.reelCentimes / objectif.montantCentimes) * 100), nomAfficheObjectifMensuel(objectif), depassement)}
+      ${depenses.length === 0
+        ? `<p class="meta">Aucune dépense ${echapper(objectif.suivi)} sur cette période.</p>`
+        : `<ul class="liste depenses-liees">${depenses.map((depense) => `<li>
+            <div>
+              <strong>${echapper(libelleDepenseAffiche(depense))}</strong>
+              <span class="meta">${echapper(libelleDateCourte(depense.date))} · ${echapper(depense.categorie)}</span>
+            </div>
+            <strong>${echapper(formaterEuros(depense.montantCentimes))}</strong>
+          </li>`).join('')}</ul>`}
+    </div>
+    ${actions('objectif-mensuel', objectif.id)}
+  </li>`
+}
+
+function formulaireObjectifMensuel(etat: EtatInterface, enCours: ObjectifMensuel | undefined): string {
+  const type = enCours?.type === 'Montant du mois' ? 'Montant du mois' : 'Budget'
+  return `
+    <section class="carte" id="formulaire-actif">
+      <h2>${enCours ? 'Modifier l\'objectif lié' : 'Nouvel objectif lié'}</h2>
+      <form data-action="sauver-objectif-mensuel" class="formulaire-objectif">
+        <input type="hidden" name="id" value="${echapper(enCours?.id ?? '')}">
+        <label>Type
+          <select name="type">
+            ${TYPES_OBJECTIF_MENSUEL.map((valeur) => `<option value="${valeur}"${valeur === type ? ' selected' : ''}>${valeur}</option>`).join('')}
+          </select>
+        </label>
+        <label>Nom
+          <input name="nom" type="text" value="${echapper(enCours?.nom ?? '')}">
+          <span class="aide">Facultatif. Sans nom, le type de dépense s'affiche.</span>
+        </label>
+        ${champ('Montant ($)', 'montant', 'text', enCours ? centimesVersSaisie(enCours.montantCentimes) : '', true, 'inputmode="decimal"')}
+        <label>Type de dépense
+          <select name="suivi" required>
+            ${typesDepenseObjectif(enCours?.suivi ?? 'Épicerie').map((valeur) => `<option value="${echapper(valeur)}"${(enCours?.suivi ?? 'Épicerie') === valeur ? ' selected' : ''}>${echapper(valeur)}</option>`).join('')}
+          </select>
+          <span class="aide">Toutes les dépenses de ce type sont liées à cet objectif. Un budget Épicerie suit chaque dépense Épicerie.</span>
+        </label>
+        <label>Durée (mois)
+          <input name="duree" type="number" min="1" max="36" step="1" value="${echapper(String(enCours?.dureeMois ?? 1))}" required>
+          <span class="aide">1 pour chaque mois, 2 pour deux mois, 3 pour trois mois. Le montant vaut pour toute la période, puis la période recommence.</span>
+        </label>
+        <label>Mois de début
+          <input name="depuis" type="month" value="${echapper(enCours?.depuisMois ?? etat.mois)}" required>
+        </label>
+        ${etat.message?.ton === 'erreur' ? `<p class="banniere erreur erreur-formulaire" role="alert">${echapper(etat.message.texte)}</p>` : ''}
+        <div class="actions-formulaire">
+          <button type="submit">${enCours ? 'Enregistrer l\'objectif' : 'Ajouter l\'objectif'}</button>
+          <button type="button" class="discret" data-action="fermer-objectif-mensuel">Fermer</button>
+        </div>
+      </form>
+    </section>`
+}
+
+function renduComparaisonMois(comparaison: ComparaisonMois): string {
+  const depasse = comparaison.ecartCentimes > 0
+  return `
+    <section class="carte" id="comparaison-mois">
+      <h2>Prévu et réel</h2>
+      <p class="${depasse ? 'alerte' : 'note'}">${echapper(comparaison.message)}</p>
+      <div class="repartition-chiffres">
+        <p><strong>${echapper(formaterEuros(comparaison.totalPrevuCentimes))}</strong><span>Prévu</span></p>
+        <p class="${depasse ? 'negatif' : 'positif'}"><strong>${echapper(formaterEuros(comparaison.totalReelCentimes))}</strong><span>Réel</span></p>
+      </div>
+      ${comparaison.lignes.length === 0
+        ? '<p class="vide">Aucune sortie fixe ni objectif lié aux dépenses pour comparer.</p>'
+        : `<ul class="liste">${comparaison.lignes.map((ligne) => `<li>
+            <div>
+              <strong>${echapper(ligne.libelle)}</strong>
+              <br><span class="meta">${echapper(ligne.detail)}</span>
+            </div>
+            <strong class="${ligne.reelCentimes > ligne.prevuCentimes ? 'negatif' : ''}">${echapper(formaterEuros(ligne.reelCentimes))} / ${echapper(formaterEuros(ligne.prevuCentimes))}</strong>
+          </li>`).join('')}</ul>`}
     </section>`
 }
 
@@ -847,6 +973,7 @@ export function renduBilan(
   epargnes: readonly EpargneFixe[],
   dettesCompletes: readonly Dette[],
   remboursements: readonly Remboursement[],
+  comparaison: ComparaisonMois | null = null,
 ): string {
   const sansDette = dettes.lignes.length === 0
   const sansObjectif = objectifs.progressions.length === 0
@@ -870,6 +997,7 @@ export function renduBilan(
              { libelle: 'Excédent disponible', montantCentimes: Math.max(0, fiche.soldeNetAvantEpargne) },
            ])}`}
     </section>
+    ${comparaison ? renduComparaisonMois(comparaison) : ''}
     <section class="deux bilan-ecran">
       <article class="carte">
         <h2>Dettes</h2>
@@ -949,7 +1077,7 @@ function renduReleve(
   const nom = etat.session.nomAffiche.trim()
   const entreesTriees = [...entrees].sort((gauche, droite) => gauche.date.localeCompare(droite.date) || gauche.libelle.localeCompare(droite.libelle, 'fr'))
   const sortiesTriees = [...sorties].sort((gauche, droite) => gauche.libelle.localeCompare(droite.libelle, 'fr'))
-  const imprevusTries = [...imprevus].sort((gauche, droite) => gauche.date.localeCompare(droite.date) || gauche.libelle.localeCompare(droite.libelle, 'fr'))
+  const imprevusTries = [...imprevus].sort((gauche, droite) => gauche.date.localeCompare(droite.date) || libelleDepenseAffiche(gauche).localeCompare(libelleDepenseAffiche(droite), 'fr'))
   const epargnesTriees = [...epargnes].sort((gauche, droite) => gauche.nom.localeCompare(droite.nom, 'fr'))
   const remboursementsMois = remboursements.filter((ligne) => ligne.mois === etat.mois)
   const nomDette = new Map(dettesCompletes.map((dette) => [dette.id, dette.nom]))
@@ -982,11 +1110,11 @@ function renduReleve(
         ]),
         ['Total des sorties fixes', formaterEuros(fiche.totalSortiesFixes)],
       )}
-      <h3>Dépenses imprévues</h3>
+      <h3>Dépenses courantes</h3>
       ${tableauReleve(
         ['Date', 'Libellé', 'Catégorie', 'Montant'],
-        imprevusTries.map((ligne) => [echapper(libelleDateCourte(ligne.date)), echapper(ligne.libelle), echapper(ligne.categorie), echapper(formaterEuros(ligne.montantCentimes))]),
-        ['Total des imprévus', formaterEuros(fiche.totalImprevus)],
+        imprevusTries.map((ligne) => [echapper(libelleDateCourte(ligne.date)), echapper(libelleDepenseAffiche(ligne)), echapper(ligne.categorie), echapper(formaterEuros(ligne.montantCentimes))]),
+        ['Total des dépenses courantes', formaterEuros(fiche.totalImprevus)],
       )}
       <h3>Épargnes fixes</h3>
       ${tableauReleve(
@@ -999,7 +1127,7 @@ function renduReleve(
         <tbody>
           <tr><td>Total des entrées</td><td>${echapper(formaterEuros(fiche.totalEntrees))}</td></tr>
           <tr><td>Total des sorties fixes</td><td>${echapper(formaterEuros(fiche.totalSortiesFixes))}</td></tr>
-          <tr><td>Total des imprévus</td><td>${echapper(formaterEuros(fiche.totalImprevus))}</td></tr>
+          <tr><td>Total des dépenses courantes</td><td>${echapper(formaterEuros(fiche.totalImprevus))}</td></tr>
           <tr><td>Solde net avant épargne</td><td>${echapper(formaterEuros(fiche.soldeNetAvantEpargne))}</td></tr>
           <tr><td>Total des épargnes fixes</td><td>${echapper(formaterEuros(fiche.totalEpargnesFixes))}</td></tr>
           <tr class="total"><td>Reste disponible</td><td>${echapper(formaterEuros(fiche.resteDisponible))}</td></tr>
@@ -1056,7 +1184,7 @@ export function renduFlux(
       <div class="curseurs">
         ${curseur('totalEntrees', 'Entrées', flux.totalEntrees, plafonds.totalEntrees)}
         ${curseur('totalSortiesFixes', 'Sorties fixes', flux.totalSortiesFixes, plafonds.totalSortiesFixes)}
-        ${curseur('totalImprevus', 'Dépenses imprévues', flux.totalImprevus, plafonds.totalImprevus)}
+        ${curseur('totalImprevus', 'Dépenses courantes', flux.totalImprevus, plafonds.totalImprevus)}
         ${curseur('totalEpargnesFixes', 'Épargnes fixes', flux.totalEpargnesFixes, plafonds.totalEpargnesFixes)}
       </div>
       <div id="resultat-flux">${renduResultatFlux(flux, fiche, etat.confirmationEpargneSimulee)}</div>
@@ -1069,7 +1197,7 @@ export function renduResultatFlux(flux: FluxTresorerieDTO, fiche: FicheMensuelle
   const postes = [
     { libelle: 'Loyer (fixe)', montantCentimes: loyerSimule, couleur: '#6E2336' },
     { libelle: 'Factures fixes', montantCentimes: Math.max(0, flux.totalSortiesFixes - loyerSimule), couleur: '#B91C1C' },
-    { libelle: 'Dépenses imprévues', montantCentimes: flux.totalImprevus, couleur: '#C26D3A' },
+    { libelle: 'Dépenses courantes', montantCentimes: flux.totalImprevus, couleur: '#C26D3A' },
     { libelle: 'Épargnes fixes', montantCentimes: flux.totalEpargnesFixes, couleur: '#15803D' },
     { libelle: 'Reste disponible', montantCentimes: Math.max(0, flux.resteDisponible), couleur: '#1E293B' },
   ]
@@ -1140,6 +1268,7 @@ function listeTransactions(
   sorties: readonly SortieFixe[],
   imprevus: readonly DepenseImprevue[],
   epargnes: readonly EpargneFixe[],
+  objectifsMensuels: readonly ObjectifMensuel[] = [],
 ): string {
   const groupes = [
     {
@@ -1150,10 +1279,10 @@ function listeTransactions(
         .sort((gauche, droite) => droite.date.localeCompare(gauche.date) || gauche.libelle.localeCompare(droite.libelle, 'fr')),
     },
     {
-      titre: 'Imprévus',
+      titre: 'Dépenses courantes',
       classe: 'groupe-imprevus',
       lignes: imprevus
-        .map((ligne) => ({ date: ligne.date, quand: libelleDateCourte(ligne.date), detail: ligne.categorie, libelle: ligne.libelle, montantCentimes: ligne.montantCentimes, entree: false, domaine: 'imprevu' as const, id: ligne.id }))
+        .map((ligne) => ({ date: ligne.date, quand: libelleDateCourte(ligne.date), detail: detailDepenseLiee(ligne, objectifsMensuels), libelle: libelleDepenseAffiche(ligne), montantCentimes: ligne.montantCentimes, entree: false, domaine: 'imprevu' as const, id: ligne.id }))
         .sort((gauche, droite) => droite.date.localeCompare(gauche.date) || gauche.libelle.localeCompare(droite.libelle, 'fr')),
     },
     {
@@ -1264,6 +1393,8 @@ function selectCategorieSortie(courante: string): string {
 
 export const CATEGORIES_IMPREVU = [
   'Alimentation',
+  'Épicerie',
+  'Famille',
   'Santé',
   'Transport',
   'Loisirs',
@@ -1271,6 +1402,24 @@ export const CATEGORIES_IMPREVU = [
   'Vêtements',
   'Autre',
 ] as const
+
+function typesDepenseObjectif(courante: string): string[] {
+  return courante !== '' && !CATEGORIES_IMPREVU.includes(courante as (typeof CATEGORIES_IMPREVU)[number])
+    ? [courante, ...CATEGORIES_IMPREVU]
+    : [...CATEGORIES_IMPREVU]
+}
+
+function aideTypeDepense(categorie: string, objectifsMensuels: readonly ObjectifMensuel[]): string {
+  const lies = objectifsMensuels.filter((objectif) => typeLieObjectif(objectif, categorie))
+  if (lies.length === 0) return 'Toutes les dépenses d\'un même type peuvent être liées à un objectif.'
+  return `Cette dépense est liée à ${lies.map((objectif) => nomAfficheObjectifMensuel(objectif)).join(', ')}.`
+}
+
+function detailDepenseLiee(depense: DepenseImprevue, objectifsMensuels: readonly ObjectifMensuel[]): string {
+  const lies = objectifsMensuels.filter((objectif) => typeLieObjectif(objectif, depense.categorie))
+  if (lies.length === 0) return depense.categorie
+  return `${depense.categorie} · Objectif ${lies.map((objectif) => nomAfficheObjectifMensuel(objectif)).join(', ')}`
+}
 
 function selectCategorieImprevu(courante: string): string {
   const valeurs = courante !== '' && courante !== 'Autre' && !CATEGORIES_IMPREVU.includes(courante as (typeof CATEGORIES_IMPREVU)[number])
@@ -1407,6 +1556,21 @@ function classeSortie(statut: EcheanceSortieFixe['statut']): string {
   return 'statut-accent'
 }
 
+function carteSoldeDepart(proposition: PropositionSoldeDepart): string {
+  return `
+    <section class="carte decision-reste" id="solde-depart">
+      <h2>Solde de départ</h2>
+      <p>Avant de commencer avec NkaPlan, combien avais-tu déjà sur ton compte ? Ce montant sera ajouté au budget de ${echapper(proposition.mois)}, avant les paies suivies ici.</p>
+      <form data-action="sauver-solde-depart" class="ligne-form">
+        <label>Montant déjà disponible ($)
+          <input name="montant" type="text" inputmode="decimal" required>
+        </label>
+        <button type="submit">Enregistrer le solde de départ</button>
+        <button type="button" class="discret" data-action="solde-depart-zero">Je partais de 0 $</button>
+      </form>
+    </section>`
+}
+
 function carteRestePrecedent(reste: RestePrecedentDTO): string {
   return `
     <section class="carte decision-reste">
@@ -1535,7 +1699,7 @@ function lignesSankey(fiche: FicheMensuelleDTO): Array<{ libelle: string; montan
   return [
     { libelle: 'Loyer (fixe)', montantCentimes: loyer },
     { libelle: 'Factures fixes', montantCentimes: Math.max(0, fiche.totalSortiesFixes - loyer) },
-    { libelle: 'Dépenses imprévues', montantCentimes: fiche.totalImprevus },
+    { libelle: 'Dépenses courantes', montantCentimes: fiche.totalImprevus },
   ]
 }
 

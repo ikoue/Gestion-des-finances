@@ -4,6 +4,8 @@ import type { Dette, Remboursement } from '../../domaine/dettes/dette'
 import type { DecisionRestePrecedent } from '../../domaine/finances/restePrecedent'
 import type { RythmePaie } from '../../domaine/finances/rythmePaie'
 import type { ObjectifAnnuel } from '../../domaine/objectifs/suggestion'
+import type { ObjectifMensuel } from '../../domaine/objectifs/objectifMensuel'
+import type { SoldeDepart } from '../../domaine/finances/soldeDepart'
 
 export interface DocumentBudget {
   creneaux: CreneauHoraire[]
@@ -12,10 +14,12 @@ export interface DocumentBudget {
   depensesImprevues: DepenseImprevue[]
   epargnesFixes: EpargneFixe[]
   objectifs: ObjectifAnnuel[]
+  objectifsMensuels: ObjectifMensuel[]
   dettes: Dette[]
   remboursements: Remboursement[]
   decisionsReste: DecisionRestePrecedent[]
   rythmesPaie: RythmePaie[]
+  soldeDepart: SoldeDepart[]
 }
 
 export function documentVide(): DocumentBudget {
@@ -26,10 +30,12 @@ export function documentVide(): DocumentBudget {
     depensesImprevues: [],
     epargnesFixes: [],
     objectifs: [],
+    objectifsMensuels: [],
     dettes: [],
     remboursements: [],
     decisionsReste: [],
     rythmesPaie: [],
+    soldeDepart: [],
   }
 }
 
@@ -179,5 +185,7 @@ export function jeuExemple(): DocumentBudget {
     remboursements: [],
     decisionsReste: [],
     rythmesPaie: [],
+    objectifsMensuels: [],
+    soldeDepart: [],
   }
 }

@@ -58,10 +58,20 @@ export class ServiceTemps {
     return reussi(creneau)
   }
 
+  obtenir(id: string): CreneauHoraire | undefined {
+    return this.ports.creneaux.obtenir(id)
+  }
+
   supprimer(id: string): Resultat<string> {
     if (!this.ports.creneaux.obtenir(id)) return echoue('Créneau introuvable.')
     this.ports.creneaux.supprimer(id)
     return reussi(id)
+  }
+
+  restaurer(creneau: CreneauHoraire): Resultat<CreneauHoraire> {
+    if (this.ports.creneaux.obtenir(creneau.id)) return echoue('Ce créneau est déjà présent.')
+    this.ports.creneaux.enregistrer(creneau)
+    return reussi(creneau)
   }
 
   private construire(id: string, commande: CommandeCreneau): CreneauHoraire {

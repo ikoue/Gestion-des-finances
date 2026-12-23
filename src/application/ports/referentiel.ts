@@ -4,6 +4,8 @@ import type { Dette, Remboursement } from '../../domaine/dettes/dette'
 import type { DecisionRestePrecedent } from '../../domaine/finances/restePrecedent'
 import type { RythmePaie } from '../../domaine/finances/rythmePaie'
 import type { ObjectifAnnuel } from '../../domaine/objectifs/suggestion'
+import type { ObjectifMensuel } from '../../domaine/objectifs/objectifMensuel'
+import type { SoldeDepart } from '../../domaine/finances/soldeDepart'
 
 /**
  * Port de persistance. Le domaine n'en sait rien.
@@ -28,10 +30,12 @@ export interface PortsFinances {
   depensesImprevues: Referentiel<DepenseImprevue>
   epargnesFixes: Referentiel<EpargneFixe>
   objectifs: Referentiel<ObjectifAnnuel>
+  objectifsMensuels: Referentiel<ObjectifMensuel>
   dettes: Referentiel<Dette>
   remboursements: Referentiel<Remboursement>
   decisionsReste: Referentiel<DecisionRestePrecedent>
   rythmesPaie: Referentiel<RythmePaie>
+  soldeDepart: Referentiel<SoldeDepart>
 }
 
 /** Assemblage réservé à la composition et au stockage. Les services n'acceptent que leur port. */

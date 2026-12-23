@@ -42,10 +42,20 @@ export class ServiceObjectifs {
     return reussi(this.suivi(objectif))
   }
 
+  obtenir(id: string): ObjectifAnnuel | undefined {
+    return this.ports.objectifs.obtenir(id)
+  }
+
   supprimer(id: string): Resultat<string> {
     if (!this.ports.objectifs.obtenir(id)) return echoue('Objectif introuvable.')
     this.ports.objectifs.supprimer(id)
     return reussi(id)
+  }
+
+  restaurer(objectif: ObjectifAnnuel): Resultat<ObjectifAnnuel> {
+    if (this.ports.objectifs.obtenir(objectif.id)) return echoue('Cet objectif est déjà présent.')
+    this.ports.objectifs.enregistrer(objectif)
+    return reussi(objectif)
   }
 
   /**

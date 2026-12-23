@@ -1,6 +1,6 @@
 import type { Centimes } from '../partage/resultat'
 import type { DepenseImprevue, Entree, EpargneFixe, SortieFixe, TypeEntree } from './mouvements'
-import { TYPES_ENTREE, libelleEntreeAffiche, sortiePriseEnCompte } from './mouvements'
+import { TYPES_ENTREE, libelleDepenseAffiche, libelleEntreeAffiche, sortiePriseEnCompte } from './mouvements'
 
 /**
  * FicheMensuelle — formules imposées, calculées ici et nulle part dans l'interface.
@@ -82,7 +82,7 @@ export function etablirFicheMensuelle(
     totalSortiesFixes,
     lignesImprevus: imprevusDuMois.map((depense) => ({
       id: depense.id,
-      libelle: depense.libelle,
+      libelle: libelleDepenseAffiche(depense),
       montantCentimes: depense.montantCentimes,
       detail: depense.tag || depense.categorie,
     })),

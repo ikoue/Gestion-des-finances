@@ -17,6 +17,8 @@ function portsVides(): Ports {
     remboursements: new ReferentielMemoire(),
     decisionsReste: new ReferentielMemoire(),
     rythmesPaie: new ReferentielMemoire(),
+    soldeDepart: new ReferentielMemoire(),
+    objectifsMensuels: new ReferentielMemoire(),
   }
 }
 

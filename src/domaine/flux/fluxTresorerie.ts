@@ -69,7 +69,7 @@ export function simulerFluxTresorerie(
 function liensDuFlux(ajustement: AjustementFlux, resteDisponible: Centimes): LienFlux[] {
   const liens: LienFlux[] = [
     { source: 'Entrées', cible: 'Sorties fixes', montantCentimes: ajustement.totalSortiesFixes },
-    { source: 'Entrées', cible: 'Dépenses imprévues', montantCentimes: ajustement.totalImprevus },
+    { source: 'Entrées', cible: 'Dépenses courantes', montantCentimes: ajustement.totalImprevus },
     { source: 'Entrées', cible: 'Épargnes fixes', montantCentimes: ajustement.totalEpargnesFixes },
   ]
   if (resteDisponible >= 0) {

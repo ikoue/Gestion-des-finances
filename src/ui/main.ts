@@ -5,6 +5,11 @@ import { dateIsoValide, semaineIso } from '../domaine/partage/calendrier'
 import { echeanceFinDeMois } from '../domaine/objectifs/evolutionDette'
 import type { TypeObjectif } from '../domaine/objectifs/suggestion'
 import type { Resultat } from '../domaine/partage/resultat'
+import type { CreneauHoraire } from '../domaine/temps/creneauHoraire'
+import type { DepenseImprevue, Entree, EpargneFixe, SortieFixe } from '../domaine/finances/mouvements'
+import type { Dette, Remboursement } from '../domaine/dettes/dette'
+import type { ObjectifAnnuel } from '../domaine/objectifs/suggestion'
+import type { ObjectifMensuel } from '../domaine/objectifs/objectifMensuel'
 import { ouvrirCoffreNavigateur } from '../infrastructure/navigateur/coffreComptes'
 import { ouvrirStockageUtilisateur, type StockageNavigateur } from '../infrastructure/navigateur/stockageLocal'
 import { aujourdhuiLocal, eurosVersCentimes, formaterEuros, minutesDepuisSaisie } from './format'
@@ -28,7 +33,7 @@ import {
   type FormulaireFiche,
 } from './pages'
 
-const DOMAINES: readonly Edition['domaine'][] = ['creneau', 'entree', 'sortie', 'imprevu', 'epargne', 'objectif', 'dette']
+const DOMAINES: readonly Edition['domaine'][] = ['creneau', 'entree', 'sortie', 'imprevu', 'epargne', 'objectif', 'objectif-mensuel', 'dette']
 
 const coffre = ouvrirCoffreNavigateur()
 const session = coffre.sessionCourante()
@@ -47,6 +52,7 @@ const etat: EtatInterface & { ajustement: AjustementFlux | null } = {
   confirmationSortie: null,
   confirmationPaie: null,
   formulaireObjectif: false,
+  formulaireObjectifMensuel: false,
   confirmationVersement: null,
   formulaireDette: false,
   confirmationPaiementDette: null,
@@ -60,7 +66,19 @@ const racine = document.querySelector('#app')
 if (!(racine instanceof HTMLElement)) throw new Error('Point de montage #app introuvable.')
 const app = racine
 const DELAI_MESSAGE_MS = 4000
+const DELAI_ANNULATION_MS = 8000
 let minuteurMessage: number | null = null
+let suppressionAnnulable: SuppressionAnnulable | null = null
+
+type SuppressionAnnulable =
+  | { domaine: 'creneau'; element: CreneauHoraire }
+  | { domaine: 'entree'; element: Entree }
+  | { domaine: 'sortie'; element: SortieFixe }
+  | { domaine: 'imprevu'; element: DepenseImprevue }
+  | { domaine: 'epargne'; element: EpargneFixe }
+  | { domaine: 'objectif'; element: ObjectifAnnuel }
+  | { domaine: 'objectif-mensuel'; element: ObjectifMensuel }
+  | { domaine: 'dette'; element: Dette; remboursements: Remboursement[] }
 let minuteurRappels: number | null = null
 let rappelsMasques = false
 let cleRappels = ''
@@ -126,6 +144,7 @@ app.addEventListener('click', (evenement) => {
     etat.confirmationSortie = null
     etat.confirmationPaie = null
     etat.formulaireObjectif = false
+    etat.formulaireObjectifMensuel = false
     etat.confirmationVersement = null
     etat.formulaireDette = false
     etat.confirmationPaiementDette = null
@@ -142,6 +161,7 @@ app.addEventListener('click', (evenement) => {
     etat.confirmationSortie = null
     etat.confirmationPaie = null
     etat.formulaireObjectif = false
+    etat.formulaireObjectifMensuel = false
     etat.confirmationVersement = null
     etat.formulaireDette = false
     etat.confirmationPaiementDette = null
@@ -158,6 +178,7 @@ app.addEventListener('click', (evenement) => {
     etat.confirmationSortie = null
     etat.confirmationPaie = null
     etat.formulaireObjectif = false
+    etat.formulaireObjectifMensuel = false
     etat.confirmationVersement = null
     etat.formulaireDette = false
     etat.confirmationPaiementDette = null
@@ -192,6 +213,7 @@ app.addEventListener('click', (evenement) => {
     etat.confirmationPaie = null
     etat.confirmationVersement = null
     etat.formulaireObjectif = cible.dataset.domaine === 'objectif'
+    etat.formulaireObjectifMensuel = cible.dataset.domaine === 'objectif-mensuel'
     etat.formulaireDette = cible.dataset.domaine === 'dette'
     etat.confirmationPaiementDette = null
     etat.message = null
@@ -246,12 +268,30 @@ app.addEventListener('click', (evenement) => {
     return
   }
   if (action === 'supprimer' && estDomaine(cible.dataset.domaine)) {
-    if (!window.confirm('Supprimer cet élément ?')) return
-    publier(supprimer(cible.dataset.domaine, cible.dataset.id ?? ''), 'Élément supprimé.')
+    const domaine = cible.dataset.domaine
+    const id = cible.dataset.id ?? ''
+    const capture = capturerSuppression(domaine, id)
+    const resultat = supprimer(domaine, id)
+    if (!resultat.ok) {
+      publier(resultat, 'Élément supprimé.')
+      return
+    }
+    suppressionAnnulable = capture
+    etat.message = { ton: 'info', texte: 'Élément supprimé.', annulation: Boolean(capture) }
+    etat.edition = null
+    etat.formulaireFiche = null
+    afficher()
+    return
+  }
+  if (action === 'annuler-suppression') {
+    const resultat = restaurerSuppression()
+    suppressionAnnulable = null
+    publier(resultat, 'Suppression annulée.')
     return
   }
   if (action === 'ouvrir-objectif') {
     etat.formulaireObjectif = true
+    etat.formulaireObjectifMensuel = false
     etat.edition = null
     etat.confirmationVersement = null
     etat.message = null
@@ -260,6 +300,21 @@ app.addEventListener('click', (evenement) => {
   }
   if (action === 'fermer-objectif') {
     etat.formulaireObjectif = false
+    etat.formulaireObjectifMensuel = false
+    etat.edition = null
+    afficher()
+    return
+  }
+  if (action === 'ouvrir-objectif-mensuel') {
+    etat.formulaireObjectifMensuel = true
+    etat.formulaireObjectif = false
+    etat.edition = null
+    etat.message = null
+    afficher()
+    return
+  }
+  if (action === 'fermer-objectif-mensuel') {
+    etat.formulaireObjectifMensuel = false
     etat.edition = null
     afficher()
     return
@@ -325,6 +380,10 @@ app.addEventListener('click', (evenement) => {
   if (action === 'annuler-paiement-dette') {
     etat.confirmationPaiementDette = null
     afficher()
+    return
+  }
+  if (action === 'solde-depart-zero') {
+    publier(services.finances.soldeDepart.enregistrer(0, etat.mois), 'Solde de départ enregistré : 0,00 $.')
     return
   }
   if (action === 'decider-reste') {
@@ -412,11 +471,13 @@ app.addEventListener('submit', (evenement) => {
   const action = form.dataset.action ?? ''
   const donnees = new FormData(form)
   if (action === 'sauver-creneau') return sauverCreneau(donnees)
+  if (action === 'sauver-solde-depart') return sauverSoldeDepart(donnees)
   if (action === 'sauver-entree') return sauverEntree(donnees)
   if (action === 'sauver-sortie') return sauverSortie(donnees)
   if (action === 'sauver-imprevu') return sauverImprevu(donnees)
   if (action === 'sauver-epargne') return sauverEpargne(donnees)
   if (action === 'sauver-objectif') return sauverObjectif(donnees)
+  if (action === 'sauver-objectif-mensuel') return sauverObjectifMensuel(donnees)
   if (action === 'sauver-dette') return sauverDette(donnees)
   if (action === 'rembourser') return rembourser(donnees)
   if (action === 'confirmer-paiement-dette') return confirmerPaiementDette(donnees)
@@ -528,7 +589,7 @@ function afficher(): void {
     document.getElementById('confirmation-paiement-dette')?.scrollIntoView({ block: 'center' })
   } else if (etat.confirmationEpargneSimulee) {
     document.getElementById('confirmation-epargne')?.scrollIntoView({ block: 'center' })
-  } else if (etat.edition || etat.formulaireFiche || etat.formulaireObjectif || etat.formulaireDette) {
+  } else if (etat.edition || etat.formulaireFiche || etat.formulaireObjectif || etat.formulaireObjectifMensuel || etat.formulaireDette) {
     document.getElementById('formulaire-actif')?.scrollIntoView({ block: 'start' })
   }
 }
@@ -558,12 +619,15 @@ function corps(cas: Services): string {
       cas.finances.dettes.prochainsPaiements(etat.aujourdhui),
       !rappelsMasques,
       !confirmationsPayeesMasquees,
+      cas.finances.objectifsMensuels.comparer(etat.mois, etat.aujourdhui),
+      cas.finances.objectifsMensuels.lister(etat.mois),
+      cas.finances.soldeDepart.consulter(etat.mois),
     )
   }
   if (etat.ecran === 'objectifs') {
     const dettes = cas.finances.dettes.lister()
     const remboursements = dettes.flatMap((dette) => cas.finances.dettes.listerRemboursements(dette.id))
-    return renduObjectifs(etat, cas.finances.objectifs.lister(), cas.finances.objectifs.suggerer(etat.mois), dettes, remboursements)
+    return renduObjectifs(etat, cas.finances.objectifs.lister(), cas.finances.objectifs.suggerer(etat.mois), dettes, remboursements, cas.finances.objectifsMensuels.lister(etat.mois))
   }
   if (etat.ecran === 'dettes') {
     const dettes = cas.finances.dettes.lister()
@@ -583,6 +647,7 @@ function corps(cas: Services): string {
       cas.finances.mouvements.listerEpargnes(etat.mois),
       dettes,
       dettes.flatMap((dette) => cas.finances.dettes.listerRemboursements(dette.id)),
+      cas.finances.objectifsMensuels.comparer(etat.mois, etat.aujourdhui),
     )
   }
   const flux = cas.finances.flux.simuler(etat.mois, lireAjustementDepuisEtat(cas))
@@ -610,6 +675,16 @@ function sauverCreneau(donnees: FormData): void {
   }
   const id = texte(donnees, 'id')
   publier(id ? services.temps.modifier({ ...commande, id }) : services.temps.ajouter(commande), 'Créneau enregistré.')
+}
+
+function sauverSoldeDepart(donnees: FormData): void {
+  const montant = eurosVersCentimes(texte(donnees, 'montant'))
+  if (montant === null || montant < 0) {
+    montrerErreur('Le montant est invalide. Exemple : 250 ou 250,00.')
+    return
+  }
+  const resultat = services.finances.soldeDepart.enregistrer(montant, etat.mois)
+  publier(resultat, `Solde de départ enregistré : ${formaterEuros(montant)}.`)
 }
 
 function sauverEntree(donnees: FormData): void {
@@ -742,7 +817,9 @@ function sauverImprevu(donnees: FormData): void {
     montantCentimes: montant,
   }
   const id = texte(donnees, 'id')
-  publier(id ? services.finances.mouvements.modifierImprevu({ ...commande, id }) : services.finances.mouvements.ajouterImprevu(commande), 'Dépense imprévue enregistrée.')
+  const resultat = id ? services.finances.mouvements.modifierImprevu({ ...commande, id }) : services.finances.mouvements.ajouterImprevu(commande)
+  const suivi = resultat.ok ? services.finances.objectifsMensuels.messageApresDepense(etat.mois, categorie) : null
+  publier(resultat, suivi ? `Dépense courante enregistrée. ${suivi}` : 'Dépense courante enregistrée.')
 }
 
 function sauverEpargne(donnees: FormData): void {
@@ -751,6 +828,35 @@ function sauverEpargne(donnees: FormData): void {
   const commande = { mois: etat.mois, nom: texte(donnees, 'nom'), montantCentimes: montant }
   const id = texte(donnees, 'id')
   publier(id ? services.finances.mouvements.modifierEpargneFixe({ ...commande, id }) : services.finances.mouvements.ajouterEpargneFixe(commande), 'Épargne fixe enregistrée.')
+}
+
+function sauverObjectifMensuel(donnees: FormData): void {
+  const montant = eurosVersCentimes(texte(donnees, 'montant'))
+  if (montant === null) {
+    montrerErreur('Le montant est invalide. Exemple : 400 ou 400,00.')
+    return
+  }
+  const type = texte(donnees, 'type') === 'Montant du mois' ? 'Montant du mois' : 'Budget'
+  const duree = Number(texte(donnees, 'duree'))
+  const commande = {
+    nom: texte(donnees, 'nom'),
+    type: type as 'Budget' | 'Montant du mois',
+    montantCentimes: montant,
+    suivi: texte(donnees, 'suivi') || texte(donnees, 'nom'),
+    depuisMois: texte(donnees, 'depuis') || etat.mois,
+    dureeMois: Number.isInteger(duree) ? duree : 0,
+  }
+  const id = texte(donnees, 'id')
+  const resultat = id
+    ? services.finances.objectifsMensuels.modifier({ ...commande, id })
+    : services.finances.objectifsMensuels.ajouter(commande)
+  if (!resultat.ok) {
+    montrerErreur(resultat.message)
+    return
+  }
+  etat.formulaireObjectifMensuel = false
+  etat.edition = null
+  publier(resultat, 'Objectif enregistré.')
 }
 
 function sauverObjectif(donnees: FormData): void {
@@ -1038,7 +1144,59 @@ function supprimer(domaine: Edition['domaine'], id: string): Resultat<unknown> {
   if (domaine === 'imprevu') return services.finances.mouvements.supprimerImprevu(id)
   if (domaine === 'epargne') return services.finances.mouvements.supprimerEpargneFixe(id)
   if (domaine === 'objectif') return services.finances.objectifs.supprimer(id)
+  if (domaine === 'objectif-mensuel') return services.finances.objectifsMensuels.supprimer(id)
   return services.finances.dettes.supprimer(id)
+}
+
+function capturerSuppression(domaine: Edition['domaine'], id: string): SuppressionAnnulable | null {
+  if (domaine === 'creneau') {
+    const element = services.temps.obtenir(id)
+    return element ? { domaine, element: structuredClone(element) } : null
+  }
+  if (domaine === 'entree') {
+    const element = services.finances.mouvements.obtenirEntree(id)
+    return element ? { domaine, element: structuredClone(element) } : null
+  }
+  if (domaine === 'sortie') {
+    const element = services.finances.mouvements.obtenirSortieFixe(id)
+    return element ? { domaine, element: structuredClone(element) } : null
+  }
+  if (domaine === 'imprevu') {
+    const element = services.finances.mouvements.obtenirImprevu(id)
+    return element ? { domaine, element: structuredClone(element) } : null
+  }
+  if (domaine === 'epargne') {
+    const element = services.finances.mouvements.obtenirEpargneFixe(id)
+    return element ? { domaine, element: structuredClone(element) } : null
+  }
+  if (domaine === 'objectif') {
+    const element = services.finances.objectifs.obtenir(id)
+    return element ? { domaine, element: structuredClone(element) } : null
+  }
+  if (domaine === 'objectif-mensuel') {
+    const element = services.finances.objectifsMensuels.obtenir(id)
+    return element ? { domaine, element: structuredClone(element) } : null
+  }
+  const element = services.finances.dettes.obtenir(id)
+  if (!element) return null
+  return {
+    domaine: 'dette',
+    element: structuredClone(element),
+    remboursements: structuredClone(services.finances.dettes.listerRemboursements(id)),
+  }
+}
+
+function restaurerSuppression(): Resultat<unknown> {
+  const capture = suppressionAnnulable
+  if (!capture) return { ok: false, message: 'Cette suppression ne peut plus être annulée.' }
+  if (capture.domaine === 'creneau') return services.temps.restaurer(capture.element)
+  if (capture.domaine === 'entree') return services.finances.mouvements.restaurerEntree(capture.element)
+  if (capture.domaine === 'sortie') return services.finances.mouvements.restaurerSortieFixe(capture.element)
+  if (capture.domaine === 'imprevu') return services.finances.mouvements.restaurerImprevu(capture.element)
+  if (capture.domaine === 'epargne') return services.finances.mouvements.restaurerEpargneFixe(capture.element)
+  if (capture.domaine === 'objectif') return services.finances.objectifs.restaurer(capture.element)
+  if (capture.domaine === 'objectif-mensuel') return services.finances.objectifsMensuels.restaurer(capture.element)
+  return services.finances.dettes.restaurer(capture.element, capture.remboursements)
 }
 
 function montrerErreur(texte: string): void {
@@ -1102,12 +1260,14 @@ function programmerDisparitionMessages(): void {
   if (minuteurMessage !== null) window.clearTimeout(minuteurMessage)
   minuteurMessage = null
   if (etat.message?.ton === 'info') {
+    const delai = etat.message.annulation ? DELAI_ANNULATION_MS : DELAI_MESSAGE_MS
     minuteurMessage = window.setTimeout(() => {
       minuteurMessage = null
       if (etat.message?.ton !== 'info') return
+      if (etat.message.annulation) suppressionAnnulable = null
       etat.message = null
       afficher()
-    }, DELAI_MESSAGE_MS)
+    }, delai)
   }
 
   if (etat.ecran === 'fiche' && !rappelsMasques && document.querySelector('.message-confirmation')) {
@@ -1144,12 +1304,14 @@ function programmerDisparitionMessages(): void {
 
 function publier(resultat: Resultat<unknown>, succes: string): void {
   if (resultat.ok) {
+    if (succes !== 'Suppression annulée.') suppressionAnnulable = null
     etat.message = { ton: 'info', texte: succes }
     etat.edition = null
     etat.formulaireFiche = null
     etat.confirmationSortie = null
     etat.confirmationPaie = null
     etat.formulaireObjectif = false
+    etat.formulaireObjectifMensuel = false
     etat.confirmationVersement = null
     etat.formulaireDette = false
     etat.confirmationPaiementDette = null

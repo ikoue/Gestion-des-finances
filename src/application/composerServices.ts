@@ -24,10 +24,12 @@ export function composerServices(ports: Ports) {
       depensesImprevues: ports.depensesImprevues,
       epargnesFixes: ports.epargnesFixes,
       objectifs: ports.objectifs,
+      objectifsMensuels: ports.objectifsMensuels,
       dettes: ports.dettes,
       remboursements: ports.remboursements,
       decisionsReste: ports.decisionsReste,
       rythmesPaie: ports.rythmesPaie,
+      soldeDepart: ports.soldeDepart,
     }),
   }
 }

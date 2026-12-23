@@ -538,6 +538,15 @@ div[data-objectif][hidden] { display: none; }
 
 .liste.objectifs li > div { flex: 1 1 16rem; }
 
+.liste.depenses-liees {
+  width: 100%;
+  margin-top: 0.35rem;
+}
+
+.liste.depenses-liees li {
+  padding: 0.4rem 0;
+}
+
 .cartes-dettes { display: grid; gap: 0.85rem; margin: 0.75rem 0; }
 
 .carte-dette { margin-bottom: 0; }
@@ -570,6 +579,26 @@ main .carte { margin-bottom: 0; padding: 1.35rem 1.4rem 1.45rem; }
 }
 
 .banniere.info, .calme, .statut-ok { background: var(--ok-fond); color: var(--ok); }
+
+.banniere-annulation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.banniere-annulation button {
+  background: transparent;
+  color: inherit;
+  border-color: currentColor;
+  flex: 0 0 auto;
+}
+
+.banniere-annulation button:hover {
+  background: transparent;
+  color: inherit;
+  filter: none;
+}
 
 .banniere.erreur, .alerte, .statut-alerte { background: var(--alerte-fond); color: var(--alerte); }
 

@@ -80,11 +80,22 @@ export class ServiceDettes {
     return reussi(dette)
   }
 
+  obtenir(id: string): Dette | undefined {
+    return this.ports.dettes.obtenir(id)
+  }
+
   supprimer(id: string): Resultat<string> {
     if (!this.ports.dettes.obtenir(id)) return echoue('Dette introuvable.')
     this.ports.dettes.supprimer(id)
     for (const remboursement of this.listerRemboursements(id)) this.ports.remboursements.supprimer(remboursement.id)
     return reussi(id)
+  }
+
+  restaurer(dette: Dette, remboursements: readonly Remboursement[]): Resultat<Dette> {
+    if (this.ports.dettes.obtenir(dette.id)) return echoue('Cette dette est déjà présente.')
+    this.ports.dettes.enregistrer(dette)
+    for (const remboursement of remboursements) this.ports.remboursements.enregistrer(remboursement)
+    return reussi(dette)
   }
 
   enregistrerRemboursement(detteId: string, mois: string, montantVerseCentimes: number, periodeDemandee?: string): Resultat<RecuRemboursementDTO> {

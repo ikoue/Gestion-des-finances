@@ -5,6 +5,8 @@ import type { Dette, Remboursement } from '../../domaine/dettes/dette'
 import type { DecisionRestePrecedent } from '../../domaine/finances/restePrecedent'
 import type { RythmePaie } from '../../domaine/finances/rythmePaie'
 import type { ObjectifAnnuel } from '../../domaine/objectifs/suggestion'
+import type { ObjectifMensuel } from '../../domaine/objectifs/objectifMensuel'
+import type { SoldeDepart } from '../../domaine/finances/soldeDepart'
 import { ReferentielMemoire } from '../memoire/referentielMemoire'
 import { documentVide, jeuExemple } from '../exemple/jeuExemple'
 
@@ -26,10 +28,12 @@ interface DocumentFinances {
   depensesImprevues: DepenseImprevue[]
   epargnesFixes: EpargneFixe[]
   objectifs: ObjectifAnnuel[]
+  objectifsMensuels: ObjectifMensuel[]
   dettes: Dette[]
   remboursements: Remboursement[]
   decisionsReste: DecisionRestePrecedent[]
   rythmesPaie: RythmePaie[]
+  soldeDepart: SoldeDepart[]
 }
 
 export function cleTemps(compteId: string): string {
@@ -57,10 +61,12 @@ export function ouvrirStockageUtilisateur(compteId: string, stockage: Storage = 
   ports.depensesImprevues = new ReferentielMemoire(finances.depensesImprevues, persisterFinances)
   ports.epargnesFixes = new ReferentielMemoire(finances.epargnesFixes, persisterFinances)
   ports.objectifs = new ReferentielMemoire(finances.objectifs, persisterFinances)
+  ports.objectifsMensuels = new ReferentielMemoire(finances.objectifsMensuels, persisterFinances)
   ports.dettes = new ReferentielMemoire(finances.dettes, persisterFinances)
   ports.remboursements = new ReferentielMemoire(finances.remboursements, persisterFinances)
   ports.decisionsReste = new ReferentielMemoire(finances.decisionsReste, persisterFinances)
   ports.rythmesPaie = new ReferentielMemoire(finances.rythmesPaie, persisterFinances)
+  ports.soldeDepart = new ReferentielMemoire(finances.soldeDepart, persisterFinances)
 
   return {
     ports,
@@ -86,10 +92,12 @@ function photographierFinances(ports: Ports): DocumentFinances {
     depensesImprevues: ports.depensesImprevues.lister(),
     epargnesFixes: ports.epargnesFixes.lister(),
     objectifs: ports.objectifs.lister(),
+    objectifsMensuels: ports.objectifsMensuels.lister(),
     dettes: ports.dettes.lister(),
     remboursements: ports.remboursements.lister(),
     decisionsReste: ports.decisionsReste.lister(),
     rythmesPaie: ports.rythmesPaie.lister(),
+    soldeDepart: ports.soldeDepart.lister(),
   }
 }
 
@@ -100,10 +108,12 @@ function financesDe(document: ReturnType<typeof documentVide>): DocumentFinances
     depensesImprevues: document.depensesImprevues,
     epargnesFixes: document.epargnesFixes,
     objectifs: document.objectifs,
+    objectifsMensuels: document.objectifsMensuels,
     dettes: document.dettes,
     remboursements: document.remboursements,
     decisionsReste: document.decisionsReste,
     rythmesPaie: document.rythmesPaie,
+    soldeDepart: document.soldeDepart,
   }
 }
 
@@ -120,6 +130,8 @@ function lireFinances(stockage: Storage, cle: string): DocumentFinances {
   const fusion = { ...vide, ...lu } as DocumentFinances
   if (!Array.isArray(fusion.decisionsReste)) fusion.decisionsReste = []
   if (!Array.isArray(fusion.rythmesPaie)) fusion.rythmesPaie = []
+  if (!Array.isArray(fusion.objectifsMensuels)) fusion.objectifsMensuels = []
+  if (!Array.isArray(fusion.soldeDepart)) fusion.soldeDepart = []
   return fusion
 }
 

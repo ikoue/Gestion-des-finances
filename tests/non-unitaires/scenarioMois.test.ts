@@ -15,6 +15,8 @@ function servicesVides(): Services {
     remboursements: new ReferentielMemoire(),
     decisionsReste: new ReferentielMemoire(),
     rythmesPaie: new ReferentielMemoire(),
+    soldeDepart: new ReferentielMemoire(),
+    objectifsMensuels: new ReferentielMemoire(),
   }
   return composerServices(ports)
 }
@@ -71,6 +73,18 @@ describe('scénario — mois complet, reconduction et ajustement', () => {
     if (!sansLibelle.ok) throw new Error('don')
     expect(sansLibelle.valeur.libelle).toBe('')
     expect(services.finances.fiche.consulter('2026-11').totalEntrees).toBe(207_500)
+    const depenseSansLibelle = services.finances.mouvements.ajouterImprevu({
+      mois: '2026-11',
+      date: '2026-11-21',
+      categorie: 'Épicerie',
+      tag: 'Épicerie',
+      libelle: '  ',
+      montantCentimes: 1_800,
+    })
+    expect(depenseSansLibelle.ok).toBe(true)
+    if (!depenseSansLibelle.ok) throw new Error('dépense')
+    expect(depenseSansLibelle.valeur.libelle).toBe('')
+    expect(services.finances.fiche.consulter('2026-11').lignesImprevus[0]?.libelle).toBe('Épicerie')
   })
 
   it('garde le montant habituel quand un mois a un rabais, et attend le mois de début', () => {

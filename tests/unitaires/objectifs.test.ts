@@ -17,6 +17,8 @@ function servicesVides() {
     remboursements: new ReferentielMemoire(),
     decisionsReste: new ReferentielMemoire(),
     rythmesPaie: new ReferentielMemoire(),
+    soldeDepart: new ReferentielMemoire(),
+    objectifsMensuels: new ReferentielMemoire(),
   }
   return { services: composerServices(ports), ports }
 }

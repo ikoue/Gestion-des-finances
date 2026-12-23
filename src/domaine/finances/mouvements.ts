@@ -20,6 +20,11 @@ export function libelleEntreeAffiche(entree: Pick<Entree, 'type' | 'libelle'>): 
   return entree.libelle.trim() || entree.type
 }
 
+/** Affiche le type quand le libellé de dépense courante est laissé vide. */
+export function libelleDepenseAffiche(depense: Pick<DepenseImprevue, 'categorie' | 'libelle'>): string {
+  return depense.libelle.trim() || depense.categorie.trim() || 'Dépense'
+}
+
 /** Une paie sans nom suit le cycle nommé Paie. */
 export function libellePaie(libelle: string): string {
   return libelle.trim() || 'Paie'

@@ -15,6 +15,8 @@ function scenario() {
     remboursements: new ReferentielMemoire(),
     decisionsReste: new ReferentielMemoire(),
     rythmesPaie: new ReferentielMemoire(),
+    soldeDepart: new ReferentielMemoire(),
+    objectifsMensuels: new ReferentielMemoire(),
   }
   const services = composerServices(ports)
   services.finances.mouvements.ajouterEntree({ mois: '2026-06', date: '2026-06-01', type: 'Paie', libelle: 'Salaire', montantCentimes: 200_000 })

@@ -89,9 +89,9 @@ export function suggererSurImprevus(totalImprevus: Centimes, resteDisponible: Ce
   return {
     code: SUGGESTION_IMPREVUS,
     cibleId: 'imprevus',
-    titre: 'Dépenses imprévues trop lourdes pour le reste disponible',
+    titre: 'Dépenses courantes trop lourdes pour le reste disponible',
     explication:
-      `Les dépenses imprévues (${formaterEuros(totalImprevus)}) dépassent le reste disponible (${formaterEuros(resteDisponible)}) de ${formaterEuros(manqueCentimes)}. ` +
+      `Les dépenses courantes (${formaterEuros(totalImprevus)}) dépassent le reste disponible (${formaterEuros(resteDisponible)}) de ${formaterEuros(manqueCentimes)}. ` +
       `La suggestion est un arbitrage de dépenses, pas une écriture automatique.`,
     chiffreCleCentimes: totalImprevus,
     details: { totalImprevus, resteDisponible, manqueCentimes },

@@ -76,8 +76,18 @@ export class ServiceMouvements {
     return reussi(entree)
   }
 
+  obtenirEntree(id: string): Entree | undefined {
+    return this.ports.entrees.obtenir(id)
+  }
+
   supprimerEntree(id: string): Resultat<string> {
     return this.supprimer(this.ports.entrees, id, 'Entrée introuvable.')
+  }
+
+  restaurerEntree(entree: Entree): Resultat<Entree> {
+    if (this.ports.entrees.obtenir(entree.id)) return echoue('Cette entrée est déjà présente.')
+    this.ports.entrees.enregistrer(entree)
+    return reussi(entree)
   }
 
   ajouterSortieFixe(commande: Omit<SortieFixe, 'id'>): Resultat<SortieFixe> {
@@ -124,8 +134,18 @@ export class ServiceMouvements {
     return reussi(sortie)
   }
 
+  obtenirSortieFixe(id: string): SortieFixe | undefined {
+    return this.ports.sortiesFixes.obtenir(id)
+  }
+
   supprimerSortieFixe(id: string): Resultat<string> {
     return this.supprimer(this.ports.sortiesFixes, id, 'Sortie fixe introuvable.')
+  }
+
+  restaurerSortieFixe(sortie: SortieFixe): Resultat<SortieFixe> {
+    if (this.ports.sortiesFixes.obtenir(sortie.id)) return echoue('Cette sortie fixe est déjà présente.')
+    this.ports.sortiesFixes.enregistrer(sortie)
+    return reussi(sortie)
   }
 
   /**
@@ -161,7 +181,7 @@ export class ServiceMouvements {
   }
 
   modifierImprevu(commande: DepenseImprevue): Resultat<DepenseImprevue> {
-    if (!this.ports.depensesImprevues.obtenir(commande.id)) return echoue('Dépense imprévue introuvable.')
+    if (!this.ports.depensesImprevues.obtenir(commande.id)) return echoue('Dépense courante introuvable.')
     const erreur = this.validerImprevu(commande)
     if (erreur) return erreur
     const depense: DepenseImprevue = {
@@ -172,8 +192,18 @@ export class ServiceMouvements {
     return reussi(depense)
   }
 
+  obtenirImprevu(id: string): DepenseImprevue | undefined {
+    return this.ports.depensesImprevues.obtenir(id)
+  }
+
   supprimerImprevu(id: string): Resultat<string> {
-    return this.supprimer(this.ports.depensesImprevues, id, 'Dépense imprévue introuvable.')
+    return this.supprimer(this.ports.depensesImprevues, id, 'Dépense courante introuvable.')
+  }
+
+  restaurerImprevu(depense: DepenseImprevue): Resultat<DepenseImprevue> {
+    if (this.ports.depensesImprevues.obtenir(depense.id)) return echoue('Cette dépense est déjà présente.')
+    this.ports.depensesImprevues.enregistrer(depense)
+    return reussi(depense)
   }
 
   ajouterEpargneFixe(commande: Omit<EpargneFixe, 'id'>): Resultat<EpargneFixe> {
@@ -193,8 +223,18 @@ export class ServiceMouvements {
     return reussi(epargne)
   }
 
+  obtenirEpargneFixe(id: string): EpargneFixe | undefined {
+    return this.ports.epargnesFixes.obtenir(id)
+  }
+
   supprimerEpargneFixe(id: string): Resultat<string> {
     return this.supprimer(this.ports.epargnesFixes, id, 'Épargne fixe introuvable.')
+  }
+
+  restaurerEpargneFixe(epargne: EpargneFixe): Resultat<EpargneFixe> {
+    if (this.ports.epargnesFixes.obtenir(epargne.id)) return echoue('Cette épargne est déjà présente.')
+    this.ports.epargnesFixes.enregistrer(epargne)
+    return reussi(epargne)
   }
 
   /**
@@ -356,7 +396,6 @@ export class ServiceMouvements {
     return premiereErreur([
       moisObligatoire(commande.mois),
       dateDansLeMois(commande.date, commande.mois),
-      texteObligatoire(commande.libelle, 'Le libellé'),
       montantPositif(commande.montantCentimes),
     ])
   }
